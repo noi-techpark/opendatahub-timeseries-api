@@ -369,13 +369,13 @@ public class DataFetcher {
 		return execute("fetchEdges", representation, query, timeBuild, logData, emitter);
 	}
 
-	private enum AclType{
+	enum AclType{
 		stations, events;
 
 		public final Map<String, String> rulesCache = new ConcurrentHashMap<>();
 	}
 
-	private String getAclWhereClause(AclType aclType, List<String> roles) {
+	String getAclWhereClause(AclType aclType, List<String> roles) {
 		if (aclType.rulesCache.isEmpty()) {
 			LOG.debug("Loading ACL rules: type = {}", aclType.name());
 			String aclRuleFolder = "acl-rules/" + aclType.name() + "/";
@@ -403,10 +403,13 @@ public class DataFetcher {
 			return null;
 		}
 
-		StringJoiner sj = new StringJoiner(" or ", "(", ")");
+		StringJoiner sj = new StringJoiner(" or ", "(", ")").setEmptyValue("(false)");
 
 		for (String role : roles) {
-			sj.add(aclType.rulesCache.get(role));
+			String rule = aclType.rulesCache.get(role);
+			if (rule != null) {
+				sj.add(rule);
+			}
 		}
 
 		return sj.toString();
