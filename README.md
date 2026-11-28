@@ -743,3 +743,9 @@ Then install the pre-commit hook via the config file by running:
 ```bash
 pre-commit install
 ```
+
+## Authentication behind IAM
+
+Setting both `OAUTH_ISSUER_URI` and `OAUTH_JWK_SET_URI` switches the API to IAM mode; setting only one fails at startup. When the Open Data Hub IAM forward-auth hook is enabled, set `OAUTH_ISSUER_URI` to the IAM public issuer URL and `OAUTH_JWK_SET_URI` to its JWK set endpoint, which may use an in-cluster address. The API validates the signature, issuer, expiry and `KEYCLOAK_CLIENT_ID` audience of the JWT supplied by the hook. The ingress must replace the Authorization header with the hook's bearer token; anonymous requests arrive without that header and use guest access.
+
+Enable the ingress hook and set both variables in the same deploy: the hook alone sends IAM tokens to Keycloak validation, while the environment alone causes Keycloak tokens to fail validation. To roll back to direct Keycloak authentication, disable the ingress hook and unset both variables in the same deploy. The API then discovers keys from the Keycloak issuer, configurable with `KEYCLOAK_ISSUER_URI`.

@@ -104,6 +104,14 @@ spec:
                   name: {{ include "ninja-api.oauthSecretName" . }} 
                   key: "clientSecret"
           {{- end }}
+          {{- with (.Values.iam | default dict).issuer }}
+            - name: "OAUTH_ISSUER_URI"
+              value: {{ . | quote }}
+          {{- end }}
+          {{- with (.Values.iam | default dict).jwkSetUri }}
+            - name: "OAUTH_JWK_SET_URI"
+              value: {{ . | quote }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
