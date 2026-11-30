@@ -24,10 +24,12 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           test-command: 'mvn -B test'
 
-  # Deploy Test
+  # Deploy Test (Scaleway Kapsule, cluster dev-scw). The branch iam deploys here too, with the
+  # IAM overlay (iam.yaml), until it is merged to main. IAM and its hook ConfigMap
+  # core/odh-iam-auth-headers-timeseries must be up first (opendatahub-iam deploys both).
   deploy-test:
     runs-on: ubuntu-24.04
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iam'
     needs: test
     environment: test
     concurrency: deploy-test
@@ -49,6 +51,7 @@ jobs:
 
       # https://github.com/shrink/actions-docker-registry-tag
       - name: Add a "unstable" docker tag
+        if: github.ref == 'refs/heads/main'
         uses: shrink/actions-docker-registry-tag@v4
         with:
           registry: ghcr.io
@@ -74,9 +77,12 @@ jobs:
           k8s-name: ninja-api
           k8s-namespace: core
           chart-path: infrastructure/helm/ninja-api
-          values-file: infrastructure/helm/test.yaml
+          values-file: |
+            infrastructure/helm/test.yaml
+            infrastructure/helm/iam.yaml
           scw-access-key: ${{ secrets.SCW_DEV_ACCESS_KEY_ID }}
           scw-secret-key: ${{ secrets.SCW_DEV_ACCESS_KEY_SECRET }}
+          atomic: "true"
 
   # Deploy Prod
   deploy-prod:
