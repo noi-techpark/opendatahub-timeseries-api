@@ -112,6 +112,10 @@ spec:
             - name: "OAUTH_JWK_SET_URI"
               value: {{ . | quote }}
           {{- end }}
+          {{- if (.Values.iam | default dict).acceptKeycloakTokens }}
+            - name: "OAUTH_ACCEPT_KEYCLOAK_TOKENS"
+              value: "true"
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
