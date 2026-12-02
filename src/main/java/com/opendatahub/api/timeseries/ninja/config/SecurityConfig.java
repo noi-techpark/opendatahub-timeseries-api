@@ -4,12 +4,16 @@
 
 package com.opendatahub.api.timeseries.ninja.config;
 
+import java.text.ParseException;
+
+import com.nimbusds.jwt.JWTParser;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
@@ -31,11 +35,13 @@ public class SecurityConfig {
 	public JwtDecoder jwtDecoder(@Value("${ninja.security.jwt.jwk-set-uri:}") String jwkSetUri,
 			@Value("${ninja.security.jwt.issuer:}") String issuer,
 			@Value("${ninja.security.jwt.keycloak-issuer}") String keycloakIssuer,
-			@Value("${keycloak.resource}") String audience) {
+			@Value("${keycloak.resource}") String audience,
+			@Value("${ninja.security.jwt.accept-keycloak-tokens:false}") boolean acceptKeycloakTokens) {
 		jwkSetUri = jwkSetUri.strip();
 		issuer = issuer.strip();
+		JwtDecoder keycloak = new SupplierJwtDecoder(() -> JwtDecoders.fromIssuerLocation(keycloakIssuer));
 		if (jwkSetUri.isBlank() && issuer.isBlank()) {
-			return new SupplierJwtDecoder(() -> JwtDecoders.fromIssuerLocation(keycloakIssuer));
+			return keycloak;
 		}
 		if (jwkSetUri.isBlank() || issuer.isBlank()) {
 			throw new IllegalArgumentException("OAUTH_ISSUER_URI and OAUTH_JWK_SET_URI must both be set");
@@ -49,7 +55,23 @@ public class SecurityConfig {
 				? OAuth2TokenValidatorResult.success()
 				: OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Invalid audience", null));
 		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer), audienceValidator));
-		return decoder;
+		if (!acceptKeycloakTokens) {
+			return decoder;
+		}
+		// Grace period of the IAM migration: callers inside the cluster bypass the
+		// ingress hook and still present Keycloak tokens. Goes away, together with
+		// OAUTH_ACCEPT_KEYCLOAK_TOKENS, once they fetch their JWT from IAM's /v1/token.
+		String keycloakIss = keycloakIssuer.strip().replaceFirst("/+$", "");
+		return token -> issuerOf(token).equals(keycloakIss) ? keycloak.decode(token) : decoder.decode(token);
+	}
+
+	private static String issuerOf(String token) {
+		try {
+			String issuer = JWTParser.parse(token).getJWTClaimsSet().getIssuer();
+			return issuer == null ? "" : issuer.replaceFirst("/+$", "");
+		} catch (ParseException e) {
+			throw new BadJwtException("Malformed token", e);
+		}
 	}
 
 	/**

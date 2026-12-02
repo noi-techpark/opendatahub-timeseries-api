@@ -10,6 +10,10 @@
 iam:
   issuer: https://account.opendatahub.testingmachine.eu
   jwkSetUri: http://odh-iam.core.svc.cluster.local:4010/.well-known/jwks.json
+  # TEMPORARY, remove before IAM goes live. Elaborations and transformers call
+  # ninja-api.core.svc directly, bypassing the hook, with Keycloak tokens. Until they
+  # fetch their JWT from IAM's /v1/token this keeps accepting those tokens as well.
+  acceptKeycloakTokens: true
 
 ingress:
   annotations:

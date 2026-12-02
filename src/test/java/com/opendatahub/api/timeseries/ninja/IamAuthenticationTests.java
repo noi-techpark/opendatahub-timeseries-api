@@ -42,6 +42,7 @@ class IamAuthenticationTests {
 	private static RSAKey otherKey;
 	private static HttpServer server;
 	private static JwtDecoder decoder;
+	private static String keycloakIssuer;
 
 	@BeforeAll
 	static void setup() throws Exception {
@@ -56,8 +57,21 @@ class IamAuthenticationTests {
 				output.write(body);
 			}
 		});
+		// A Keycloak stand-in: OIDC discovery plus a JWK set holding the other key.
+		server.createContext("/kc", exchange -> {
+			String path = exchange.getRequestURI().getPath();
+			String json = path.endsWith("/jwks") ? new JWKSet(otherKey.toPublicJWK()).toString()
+					: "{\"issuer\":\"" + keycloakIssuer + "\",\"jwks_uri\":\"" + keycloakIssuer + "/jwks\"}";
+			byte[] body = json.getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().set("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, body.length);
+			try (var output = exchange.getResponseBody()) {
+				output.write(body);
+			}
+		});
 		server.start();
-		decoder = new SecurityConfig().jwtDecoder("http://127.0.0.1:" + server.getAddress().getPort() + "/jwks", ISSUER, "unused", AUDIENCE);
+		keycloakIssuer = "http://127.0.0.1:" + server.getAddress().getPort() + "/kc";
+		decoder = new SecurityConfig().jwtDecoder("http://127.0.0.1:" + server.getAddress().getPort() + "/jwks", ISSUER, "unused", AUDIENCE, false);
 		new SecurityUtils().setClientId(AUDIENCE);
 	}
 
@@ -97,20 +111,38 @@ class IamAuthenticationTests {
 		for (String token : List.of(wrongIssuer, wrongAudience, expired, wrongKey)) {
 			assertThrows(JwtException.class, () -> decoder.decode(token));
 		}
-		assertThrows(IllegalArgumentException.class, () -> new SecurityConfig().jwtDecoder("http://localhost/jwks", " ", "unused", AUDIENCE));
+		assertThrows(IllegalArgumentException.class, () -> new SecurityConfig().jwtDecoder("http://localhost/jwks", " ", "unused", AUDIENCE, false));
+	}
+
+	@Test
+	void keycloakTokensAreAcceptedOnlyDuringTheGracePeriod() throws Exception {
+		String jwks = "http://127.0.0.1:" + server.getAddress().getPort() + "/jwks";
+		String keycloakToken = token(otherKey, keycloakIssuer, null, Instant.now().plusSeconds(300), List.of("BDP_A22"));
+		String iamToken = token(key, ISSUER, AUDIENCE, Instant.now().plusSeconds(300), List.of("BDP_A22"));
+
+		assertThrows(JwtException.class, () -> decoder.decode(keycloakToken));
+
+		JwtDecoder lenient = new SecurityConfig().jwtDecoder(jwks, ISSUER, keycloakIssuer, AUDIENCE, true);
+		assertEquals(keycloakIssuer, lenient.decode(keycloakToken).getIssuer().toString());
+		assertEquals(ISSUER, lenient.decode(iamToken).getIssuer().toString());
+		// The Keycloak key never verifies a token claiming the IAM issuer, and vice versa.
+		assertThrows(JwtException.class, () -> lenient.decode(token(otherKey, ISSUER, AUDIENCE, Instant.now().plusSeconds(300), List.of())));
+		assertThrows(JwtException.class, () -> lenient.decode(token(key, keycloakIssuer, null, Instant.now().plusSeconds(300), List.of())));
+		assertThrows(JwtException.class, () -> lenient.decode(token(key, "https://wrong", AUDIENCE, Instant.now().plusSeconds(300), List.of())));
+		assertThrows(JwtException.class, () -> lenient.decode("not.a.jwt"));
 	}
 
 	@Test
 	void validatesConfigurationAndNormalizesIssuer() throws Exception {
 		SecurityConfig config = new SecurityConfig();
-		assertDoesNotThrow(() -> config.jwtDecoder("", "", "http://127.0.0.1:1/unreachable", AUDIENCE));
+		assertDoesNotThrow(() -> config.jwtDecoder("", "", "http://127.0.0.1:1/unreachable", AUDIENCE, false));
 		IllegalArgumentException missingJwks = assertThrows(IllegalArgumentException.class,
-				() -> config.jwtDecoder(" ", ISSUER, "unused", AUDIENCE));
+				() -> config.jwtDecoder(" ", ISSUER, "unused", AUDIENCE, false));
 		assertTrue(missingJwks.getMessage().contains("OAUTH_ISSUER_URI"));
 		assertTrue(missingJwks.getMessage().contains("OAUTH_JWK_SET_URI"));
-		assertThrows(IllegalArgumentException.class, () -> config.jwtDecoder("http://localhost/jwks", ISSUER, "unused", " "));
+		assertThrows(IllegalArgumentException.class, () -> config.jwtDecoder("http://localhost/jwks", ISSUER, "unused", " ", false));
 		JwtDecoder normalized = config.jwtDecoder("http://127.0.0.1:" + server.getAddress().getPort() + "/jwks",
-				ISSUER + "/", "unused", AUDIENCE);
+				ISSUER + "/", "unused", AUDIENCE, false);
 		assertDoesNotThrow(() -> normalized.decode(token(key, ISSUER, AUDIENCE, Instant.now().plusSeconds(300), List.of())));
 	}
 
