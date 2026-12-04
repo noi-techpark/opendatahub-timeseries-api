@@ -21,4 +21,5 @@
         'TrafficStreetFactor',
         'VMS'
     )
+    and not (s.stationtype = 'TrafficSensor' and s.origin = 'FAMAS-traffic-provinceBZ')
 )
