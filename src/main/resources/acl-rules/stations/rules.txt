@@ -4,6 +4,7 @@ A22.sql
 ADMIN.sql
 BLC.sql
 CBZ.sql
+CBZ_TRAFFIC.sql
 EURAC.sql
 GUEST.sql
 MAD.sql
