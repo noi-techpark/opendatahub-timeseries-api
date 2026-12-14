@@ -4,5 +4,5 @@
 
 -- Comune Di Bolzano traffic sensors
 (
-	s.stationtype = 'TrafficSensor' and s.origin = 'FAMAS-traffic-provinceBZ'
+	s.stationtype = 'TrafficSensor' and s.origin = 'FAMAS-traffic-provinceBZ' and ts.period = 3600
 )
