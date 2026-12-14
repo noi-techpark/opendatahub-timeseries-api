@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- Comune Di Bolzano traffic sensors
+-- Province of Bolzano traffic sensors
 (
 	s.stationtype = 'TrafficSensor' and s.origin = 'FAMAS-traffic-provinceBZ' and ts.period = 3600
 )
